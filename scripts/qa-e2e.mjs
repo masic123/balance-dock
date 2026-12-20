@@ -225,7 +225,7 @@ try {
   check('auto-start default is off', settings.auto === false);
   check('Aliyun form shown when not configured', settings.formHidden === false && settings.configuredHidden === true);
   check('Aliyun badge reads 未配置', settings.badge === '未配置', settings.badge);
-  check('settings shows the packaged app version', settings.version === 'v1.2.0', settings.version);
+  check('settings shows the packaged app version', settings.version === 'v1.3.0', settings.version);
   check('settings window resized to measured height', Math.abs(settings.innerHeight - settings.cardHeight) <= 1, `${settings.innerHeight} vs ${settings.cardHeight}`);
   const focused = await evaluate(`document.activeElement && document.activeElement.id`);
   check('settings opens with keyboard-accessible focus', focused === 'btnBack', String(focused));

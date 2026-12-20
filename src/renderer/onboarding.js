@@ -151,7 +151,9 @@
 
       const foot = el('div', 'pc-foot');
       const status = el('span', `pc-status${acct ? ' is-on' : ''}`);
-      if (acct) {
+      if (provider.mode === 'custom') {
+        status.textContent = '支持任意 HTTPS 接口';
+      } else if (acct) {
         if (provider.id === 'aliyun') {
           status.textContent = state.aliyun && state.aliyun.configured ? 'AccessKey 已配置' : '已添加 · 待配置 AccessKey';
         } else {
@@ -253,17 +255,56 @@
     modalBusy = false;
     ui.modalIcon.className = `ptile theme-${provider.brand || provider.id}`;
     ui.modalIcon.textContent = provider.glyph || '?';
-    ui.modalTitle.textContent = provider.mode === 'aliyun' ? '配置阿里云 AccessKey' : `添加 ${provider.name}`;
+    ui.modalTitle.textContent =
+      provider.mode === 'aliyun'
+        ? '配置阿里云 AccessKey'
+        : provider.mode === 'custom'
+          ? '添加自定义余额接口'
+          : `添加 ${provider.name}`;
     ui.modalDesc.textContent =
       provider.mode === 'aliyun'
         ? '用它查询阿里云账户级余额（通义千问 / 百炼共用）。建议使用只读 AccessKey，不要使用主账号的高权限 AccessKey。'
-        : '粘贴你的 API Key。我们会立刻调用一次只读余额接口来验证，通过后才会加密保存。';
+        : provider.mode === 'custom'
+          ? '接入任意其他平台或中转站：填写一个返回 JSON 的 HTTPS 余额查询接口，我们会立刻只读请求一次并验证余额字段。'
+          : '粘贴你的 API Key。我们会立刻调用一次只读余额接口来验证，通过后才会加密保存。';
     ui.modalBody.replaceChildren();
     clearModalMessage();
     ui.btnModalSubmit.disabled = false;
-    ui.btnModalSubmit.textContent = provider.mode === 'aliyun' ? '验证并保存' : '测试并添加';
+    ui.btnModalSubmit.textContent =
+      provider.mode === 'aliyun' ? '验证并保存' : provider.mode === 'custom' ? '测试并保存' : '测试并添加';
 
-    if (provider.mode === 'aliyun') {
+    if (provider.mode === 'custom') {
+      ui.modalBody.appendChild(makeField('来源名称', 'modalCustomName', 'text', '例如：我的中转站'));
+      ui.modalBody.appendChild(makeField('余额查询地址', 'modalCustomUrl', 'text', 'https://example.com/api/balance'));
+      ui.modalBody.appendChild(makeField('API Key', 'modalCustomKey', 'password', '任意格式的 Key，只加密保存在本机'));
+      const advanced = document.createElement('details');
+      advanced.className = 'advanced';
+      advanced.appendChild(el('summary', '', '认证方式与 JSON 字段（可选，有默认值）'));
+      const advancedBody = el('div', 'advanced-body');
+      advancedBody.appendChild(makeField('认证 Header 名称', 'modalCustomHeader', 'text', 'Authorization'));
+      advancedBody.appendChild(makeField('认证值前缀', 'modalCustomPrefix', 'text', '例如：Bearer '));
+      advancedBody.appendChild(makeField('JSON 余额字段路径', 'modalCustomPath', 'text', '留空自动识别；例：data.balance'));
+      advancedBody.appendChild(makeField('币种代码', 'modalCustomCurrency', 'text', 'CNY / USD / JPY'));
+      advancedBody.appendChild(makeField('金额倍率', 'modalCustomScale', 'number', '1'));
+      advancedBody.appendChild(makeField('备注（可选）', 'modalCustomNote', 'text', '显示在名称下方'));
+      advanced.appendChild(advancedBody);
+      ui.modalBody.appendChild(advanced);
+      ui.modalBody.appendChild(
+        el('div', 'field-help', '余额查询只支持 HTTPS GET + JSON。默认发送 Authorization: Bearer <Key>；若字段在嵌套结构里，可在上方填写路径，如 data.balance。')
+      );
+      $('modalCustomHeader').value = 'Authorization';
+      $('modalCustomPrefix').value = 'Bearer ';
+      $('modalCustomCurrency').value = 'CNY';
+      $('modalCustomScale').value = '1';
+      $('modalCustomHeader').addEventListener('change', () => {
+        const prefixInput = $('modalCustomPrefix');
+        if (!prefixInput) return;
+        const current = prefixInput.value;
+        if (current === 'Bearer ' || current === '') {
+          prefixInput.value = $('modalCustomHeader').value.trim().toLowerCase() === 'authorization' ? 'Bearer ' : '';
+        }
+      });
+    } else if (provider.mode === 'aliyun') {
       ui.modalBody.appendChild(makeField('AccessKey ID', 'modalAkId', 'text', 'LTAI…'));
       ui.modalBody.appendChild(makeField('AccessKey Secret', 'modalAkSecret', 'password', '填写 AccessKey Secret'));
       const help = el('div', 'field-help');
@@ -314,7 +355,40 @@
     if (!modalProvider || modalBusy) return;
     const provider = modalProvider;
     let payload;
-    if (provider.mode === 'aliyun') {
+    if (provider.mode === 'custom') {
+      const nameInput = $('modalCustomName');
+      const urlInput = $('modalCustomUrl');
+      const keyInput = $('modalCustomKey');
+      const name = nameInput ? nameInput.value.trim() : '';
+      const url = urlInput ? urlInput.value.trim() : '';
+      const secret = keyInput ? keyInput.value.trim() : '';
+      if (!name) {
+        showModalMessage('请填写来源名称，例如：我的中转站');
+        if (nameInput) nameInput.focus();
+        return;
+      }
+      if (!url) {
+        showModalMessage('请填写余额查询地址（https://…）');
+        if (urlInput) urlInput.focus();
+        return;
+      }
+      if (!secret) {
+        showModalMessage('请填写 API Key');
+        if (keyInput) keyInput.focus();
+        return;
+      }
+      payload = {
+        name,
+        url,
+        secret,
+        header: ($('modalCustomHeader') && $('modalCustomHeader').value) || 'Authorization',
+        prefix: $('modalCustomPrefix') ? $('modalCustomPrefix').value : '',
+        path: $('modalCustomPath') ? $('modalCustomPath').value : '',
+        currency: ($('modalCustomCurrency') && $('modalCustomCurrency').value) || 'CNY',
+        scale: $('modalCustomScale') ? $('modalCustomScale').value : '1',
+        note: $('modalCustomNote') ? $('modalCustomNote').value : '',
+      };
+    } else if (provider.mode === 'aliyun') {
       const idInput = $('modalAkId');
       const secretInput = $('modalAkSecret');
       const accessKeyId = idInput ? idInput.value.trim() : '';
@@ -345,7 +419,9 @@
       const res =
         provider.mode === 'aliyun'
           ? await window.onboarding.addAliyun(payload)
-          : await window.onboarding.addKey(payload);
+          : provider.mode === 'custom'
+            ? await window.onboarding.addCustom(payload)
+            : await window.onboarding.addKey(payload);
       if (res && res.ok) {
         if (res.state) state = res.state;
         closeModal(true);
@@ -353,19 +429,23 @@
         showToast(
           provider.mode === 'aliyun'
             ? 'AccessKey 验证成功，阿里云余额已启用'
-            : `${provider.name} 已添加${res.primary ? ` · 当前余额 ${res.primary}` : ''}`,
+            : provider.mode === 'custom'
+              ? `自定义来源「${payload.name}」已添加${res.primary ? ` · 当前余额 ${res.primary}` : ''}`
+              : `${provider.name} 已添加${res.primary ? ` · 当前余额 ${res.primary}` : ''}`,
           'success'
         );
       } else {
         modalBusy = false;
         ui.btnModalSubmit.disabled = false;
-        ui.btnModalSubmit.textContent = provider.mode === 'aliyun' ? '验证并保存' : '测试并添加';
+        ui.btnModalSubmit.textContent =
+          provider.mode === 'aliyun' ? '验证并保存' : provider.mode === 'custom' ? '测试并保存' : '测试并添加';
         showModalMessage((res && res.message) || '验证失败，请检查后重试');
       }
     } catch {
       modalBusy = false;
       ui.btnModalSubmit.disabled = false;
-      ui.btnModalSubmit.textContent = provider.mode === 'aliyun' ? '验证并保存' : '测试并添加';
+      ui.btnModalSubmit.textContent =
+        provider.mode === 'aliyun' ? '验证并保存' : provider.mode === 'custom' ? '测试并保存' : '测试并添加';
       showModalMessage('与主进程通信失败，请重试');
     }
   }

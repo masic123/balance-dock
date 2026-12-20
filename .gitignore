@@ -10,6 +10,7 @@ out/
 # local previews / internal docs / temporary files
 output/
 .private/
+docs/PRODUCTIZATION_PLAN.md
 .tmp/
 *.log
 *.local.md

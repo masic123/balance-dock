@@ -7,6 +7,8 @@ const {
   fetchKimi,
   fetchMiniMax,
   fetchDieQiYun,
+  fetchCustomBalance,
+  readJsonPath,
   normalizeAliyun,
 } = require('../src/main/providers');
 
@@ -110,6 +112,80 @@ test('HTTP 429 is marked retryable', async () => {
 test('malformed JSON is rejected without leaking content', async () => {
   const fetchImpl = async () => new Response('<html>oops</html>', { status: 200 });
   await assert.rejects(fetchDeepSeek('sk-test-key', { fetchImpl }), (err) => err.code === 'bad_response');
+});
+
+test('custom balance endpoint auto-detects a nested balance with Bearer auth', async () => {
+  const fetchImpl = mockFetch({ code: 0, data: { remaining: '12.5', currency: 'USD' } });
+  const source = {
+    name: 'My Relay',
+    url: 'https://api.example.test/v1/balance',
+    header: 'Authorization',
+    prefix: 'Bearer ',
+    path: '',
+    currency: 'CNY',
+    scale: 1,
+    note: '',
+  };
+  const r = await fetchCustomBalance('custom-secret-key', source, { fetchImpl });
+  assert.equal(r.amount, 12.5);
+  assert.equal(r.currency, 'CNY');
+  assert.equal(r.primary, '¥12.50');
+  assert.equal(fetchImpl.calls[0].url, 'https://api.example.test/v1/balance');
+  assert.equal(fetchImpl.calls[0].options.headers.Authorization, 'Bearer custom-secret-key');
+  assert.equal(r.details.find((d) => d.label === 'JSON 字段').value, 'data.remaining');
+});
+
+test('custom balance endpoint honors manual path, x-api-key header, scale and currency', async () => {
+  const fetchImpl = mockFetch({ wallet: { balanceCents: 1234 } });
+  const source = {
+    name: 'Other Vendor',
+    url: 'https://billing.example.test/api/me',
+    header: 'x-api-key',
+    prefix: '',
+    path: 'wallet.balanceCents',
+    currency: 'USD',
+    scale: 0.01,
+    note: '工作账户',
+  };
+  const r = await fetchCustomBalance('token-not-starting-with-sk', source, { fetchImpl });
+  assert.equal(r.amount, 12.34);
+  assert.equal(r.primary, '$12.34');
+  assert.equal(r.sub, '工作账户');
+  assert.equal(fetchImpl.calls[0].options.headers['x-api-key'], 'token-not-starting-with-sk');
+  assert.equal(fetchImpl.calls[0].options.headers.Authorization, undefined);
+});
+
+test('custom balance endpoint reports missing JSON path without leaking response values', async () => {
+  const fetchImpl = mockFetch({ secretDebug: 'do-not-echo-this', nested: { balance: 3.21 } });
+  const source = {
+    name: 'Broken Path',
+    url: 'https://api.example.test/balance',
+    header: 'Authorization',
+    prefix: 'Bearer ',
+    path: 'data.balance',
+    currency: 'CNY',
+    scale: 1,
+  };
+  await assert.rejects(
+    () => fetchCustomBalance('my-secret', source, { fetchImpl }),
+    (err) => err.message.includes('data.balance') && !JSON.stringify(err).includes('do-not-echo-this') && String(err.hint).includes('secretDebug')
+  );
+});
+
+test('readJsonPath supports bracket indices and refuses prototype keys', () => {
+  const data = { data: { balance_infos: [{ total_balance: '9.99' }] } };
+  assert.equal(readJsonPath(data, 'data.balance_infos[0].total_balance'), '9.99');
+  assert.equal(readJsonPath(data, '$.data.balance_infos[0].total_balance'), '9.99');
+  assert.equal(readJsonPath(data, '__proto__.polluted'), undefined);
+  assert.equal(readJsonPath(data, 'data.missing'), undefined);
+});
+
+test('custom balance endpoint flags negative amounts and accepts numeric strings with symbols', async () => {
+  const fetchImpl = mockFetch({ balance: '-¥0.06' });
+  const r = await fetchCustomBalance('key', { url: 'https://api.example.test/balance' }, { fetchImpl });
+  assert.equal(r.amount, -0.06);
+  assert.ok(r.badges.some((b) => b.text === '欠费'));
+  assert.equal(r.tone, 'negative');
 });
 
 test('normalizeAliyun produces account-level summary', () => {

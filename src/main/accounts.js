@@ -227,6 +227,32 @@ function accountForAliyunAccessKey() {
   };
 }
 
+/**
+ * Build an account record for a user-defined HTTP balance source. The source
+ * config is stored next to the encrypted credentials; the provider key is
+ * `custom:<sourceId>` so every custom source gets its own grouped row.
+ */
+function accountFromCustomEntry(entry, source) {
+  if (!entry || !source || !source.id) return null;
+  const secret = String(entry.secret || '');
+  if (!secret) return null;
+  const name = String(source.name || '自定义来源').trim() || '自定义来源';
+  const glyph = (Array.from(name)[0] || '自').toUpperCase();
+  return {
+    id: entry.id,
+    name: entry.label || name,
+    key: secret,
+    keyHint: entry.keyHint || maskKey(secret),
+    provider: `custom:${source.id}`,
+    brand: 'custom',
+    displayName: name,
+    kind: 'money',
+    glyph,
+    rechargeUrl: null,
+    linkLabel: null,
+  };
+}
+
 function readAccountsFile(filePath) {
   try {
     const stat = fs.statSync(filePath);
@@ -265,6 +291,7 @@ module.exports = {
   defaultLabelForProvider,
   accountFromVaultEntry,
   accountForAliyunAccessKey,
+  accountFromCustomEntry,
   readAccountsFile,
   maskKey,
 };

@@ -165,7 +165,7 @@ async function connectOnboarding() {
   });
   await conn.send('Page.enable');
   onboarding = conn;
-  await waitFor(async () => (await conn.evaluate(`document.querySelectorAll('#providerGrid .provider-card').length`)) === 5, 15000);
+  await waitFor(async () => (await conn.evaluate(`document.querySelectorAll('#providerGrid .provider-card').length`)) === 6, 15000);
   return conn;
 }
 
@@ -189,7 +189,7 @@ try {
   console.log('ONBOARDING_INITIAL', JSON.stringify(initial));
   check('first launch opens the onboarding window', initial.title.includes('余额坞'));
   check('onboarding greets with first-run copy', initial.hero === '把账户余额放到桌面上', initial.hero);
-  check('five built-in balance providers are offered', initial.providers.length === 5 && initial.providers.includes('DeepSeek') && initial.providers.includes('阿里云 · 通义千问 / 百炼') && initial.providers.includes('蝶祈云中转站'), initial.providers.join(','));
+  check('custom endpoint plus five optional presets are offered', initial.providers.length === 6 && initial.providers.includes('自定义余额接口') && initial.providers.includes('DeepSeek') && initial.providers.includes('阿里云 · 通义千问 / 百炼') && initial.providers.includes('蝶祈云中转站'), initial.providers.join(','));
   check('no sources yet and finish disabled', initial.activeRows === 0 && initial.emptyShown && initial.finishDisabled);
   check('fresh profile shows no legacy banner or vault error', initial.legacyHidden && initial.vaultErrorHidden);
   check('no horizontal overflow in onboarding', initial.bodyWidth >= 780, String(initial.bodyWidth));

@@ -20,6 +20,7 @@ const {
   readAccountsFile,
   accountFromVaultEntry,
   accountForAliyunAccessKey,
+  accountFromCustomEntry,
   defaultLabelForProvider,
   maskKey,
 } = require('./accounts');
@@ -28,6 +29,7 @@ const {
   fetchKimi,
   fetchMiniMax,
   fetchDieQiYun,
+  fetchCustomBalance,
   normalizeAliyun,
 } = require('./providers');
 const { queryAccountBalance } = require('./aliyun');
@@ -53,6 +55,15 @@ const ALLOWED_DOCS = {
 };
 
 const ONBOARDING_PROVIDERS = [
+  {
+    id: 'custom-new',
+    name: '自定义余额接口',
+    description: '任意 HTTPS JSON 接口 · 自己填写余额字段',
+    mode: 'custom',
+    glyph: '＋',
+    brand: 'custom',
+    placeholder: '',
+  },
   {
     id: 'deepseek',
     name: 'DeepSeek',
@@ -283,8 +294,15 @@ function rebuildAccountsFromVault() {
   const previous = new Map(accounts.map((a) => [a.id, a.key]));
   const next = [];
   if (vault && !vault.error) {
+    const customById = new Map(vault.getCustomSources().map((s) => [s.id, s]));
     for (const entry of vault.getEntries()) {
-      const record = accountFromVaultEntry(entry);
+      let record = null;
+      if (typeof entry.provider === 'string' && entry.provider.startsWith('custom:')) {
+        const source = customById.get(entry.provider.slice(7));
+        if (source) record = accountFromCustomEntry(entry, source);
+      } else {
+        record = accountFromVaultEntry(entry);
+      }
       if (record) next.push(record);
     }
   }
@@ -474,6 +492,7 @@ async function refreshAll(reason = 'manual') {
 
     const credsInfo = aliyunInfo;
     const aliyunCreds = credsInfo.configured ? credsInfo.credentials : null;
+    const customById = new Map(vault ? vault.getCustomSources().map((s) => [s.id, s]) : []);
     const tasks = [];
     let aliyunIds = [];
 
@@ -501,6 +520,14 @@ async function refreshAll(reason = 'manual') {
       else if (acct.provider === 'kimi') promise = fetchKimi(acct.key);
       else if (acct.provider === 'minimax') promise = fetchMiniMax(acct.key);
       else if (acct.provider === 'dieqiyun') promise = fetchDieQiYun(acct.key);
+      else if (acct.provider.startsWith('custom:')) {
+        const source = customById.get(acct.provider.slice(7));
+        if (!source) {
+          results[acct.id] = unsupportedResult();
+          continue;
+        }
+        promise = fetchCustomBalance(acct.key, source);
+      }
       else {
         results[acct.id] = unsupportedResult();
         continue;
@@ -1077,15 +1104,134 @@ function registerIpc() {
     return { ok: true, state: onboardingSnapshot() };
   });
 
+  ipcMain.handle('onboarding:addCustom', async (_event, payload) => {
+    if (!vault || vault.error) {
+      return { ok: false, message: vault && vault.error ? vault.error : '加密保险库当前不可用' };
+    }
+    const name = String((payload && payload.name) || '').trim();
+    if (!name) return { ok: false, message: '请填写来源名称' };
+    if (Array.from(name).length > 40) return { ok: false, message: '来源名称最多 40 个字符' };
+    if (/[\r\n\0]/.test(name)) return { ok: false, message: '来源名称不能包含换行' };
+    if (vault.getCustomSources().some((s) => s.name.toLowerCase() === name.toLowerCase())) {
+      return { ok: false, message: '已有同名的自定义来源，请换一个名称' };
+    }
+
+    const urlText = String((payload && payload.url) || '').trim();
+    let parsed;
+    try {
+      parsed = new URL(urlText);
+    } catch {
+      return { ok: false, message: '余额查询地址不是有效的 URL（需要以 https:// 开头）' };
+    }
+    if (parsed.protocol !== 'https:') {
+      return { ok: false, message: '余额查询地址必须使用 HTTPS，避免 API Key 以明文经过网络' };
+    }
+    if (parsed.username || parsed.password) {
+      return { ok: false, message: '请不要把账号密码写在 URL 中，API Key 应填在单独字段里' };
+    }
+
+    const secret = String((payload && payload.secret) || '').trim();
+    if (!secret) return { ok: false, message: '请填写 API Key' };
+    if (secret.length > 4096 || /[\r\n\0]/.test(secret)) {
+      return { ok: false, message: 'API Key 格式不正确（不能包含换行，长度不能超过 4096）' };
+    }
+
+    const header = String((payload && payload.header) ?? 'Authorization').trim() || 'Authorization';
+    if (!/^[A-Za-z0-9-]{1,64}$/.test(header)) {
+      return { ok: false, message: '认证 Header 名称只能包含字母、数字和连字符' };
+    }
+    if (['host', 'content-length', 'connection', 'transfer-encoding', 'upgrade', 'cookie'].includes(header.toLowerCase())) {
+      return { ok: false, message: '该 Header 名称不能用于 API Key 认证' };
+    }
+    const prefix = payload && payload.prefix !== undefined && payload.prefix !== null
+      ? String(payload.prefix)
+      : header.toLowerCase() === 'authorization' ? 'Bearer ' : '';
+    if (prefix.length > 80 || /[\r\n\0]/.test(prefix)) {
+      return { ok: false, message: '认证值前缀格式不正确' };
+    }
+
+    const pathText = String((payload && payload.path) || '').trim();
+    if (pathText.length > 200 || /[\r\n\0]/.test(pathText)) {
+      return { ok: false, message: 'JSON 字段路径格式不正确' };
+    }
+    const currency = String((payload && payload.currency) || 'CNY').trim().toUpperCase();
+    if (!/^[A-Z]{3,5}$/.test(currency)) {
+      return { ok: false, message: '币种请填 3–5 位字母代码，例如 CNY、USD' };
+    }
+    const rawScale = payload && payload.scale !== undefined && payload.scale !== '' ? Number(payload.scale) : 1;
+    if (!Number.isFinite(rawScale) || rawScale <= 0 || rawScale > 1e9) {
+      return { ok: false, message: '金额倍率必须是大于 0 的数字' };
+    }
+    const note = String((payload && payload.note) || '').trim();
+    if (note.length > 100 || /[\r\n\0]/.test(note)) {
+      return { ok: false, message: '备注最多 100 个字符，且不能包含换行' };
+    }
+
+    const config = {
+      name,
+      url: parsed.toString(),
+      header,
+      prefix,
+      path: pathText,
+      currency,
+      scale: rawScale,
+      note,
+    };
+    let normalized;
+    try {
+      normalized = await fetchCustomBalance(secret, config);
+    } catch (err) {
+      const pe = publicError(err);
+      return { ok: false, message: [pe.message, pe.hint].filter(Boolean).join(' ') || '验证失败' };
+    }
+
+    let source;
+    try {
+      source = await vault.addCustomSource(config);
+    } catch {
+      return { ok: false, message: '无法保存自定义来源到本机加密保险库' };
+    }
+    let added;
+    try {
+      added = await vault.addEntries([
+        {
+          provider: `custom:${source.id}`,
+          customSourceId: source.id,
+          label: name,
+          secret,
+          keyHint: maskKey(secret),
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } catch {
+      try {
+        await vault.removeCustomSource(source.id);
+      } catch {
+        /* best effort rollback */
+      }
+      return { ok: false, message: '无法保存 API Key 到本机加密保险库' };
+    }
+    rebuildAccountsFromVault();
+    const newId = added && added[0] ? added[0].id : null;
+    if (newId) results[newId] = makeOkResult(normalized);
+    applyStaticResults();
+    broadcastState();
+    refreshAll('vault-changed').catch(() => {});
+    return { ok: true, state: onboardingSnapshot(), primary: normalized.primary };
+  });
+
   ipcMain.handle('onboarding:removeSource', async (_event, rawProvider) => {
     const provider = String(rawProvider || '');
-    if (!KNOWN_VAULT_PROVIDERS.has(provider)) return { ok: false, message: '未知来源' };
+    const isCustom = provider.startsWith('custom:') && provider.length > 7;
+    if (!KNOWN_VAULT_PROVIDERS.has(provider) && !isCustom) return { ok: false, message: '未知来源' };
     try {
       if (provider === 'aliyun') {
         if (vault && !vault.error) await vault.removeByProvider('aliyun');
         store.clearAliyunCredentials();
         await loadAliyunInfo();
         aliyunEpoch += 1;
+      } else if (isCustom) {
+        if (vault && !vault.error) await vault.removeCustomSource(provider.slice(7));
       } else if (vault && !vault.error) {
         await vault.removeByProvider(provider);
       }

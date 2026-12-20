@@ -1,48 +1,49 @@
 # Changelog
 
+## v1.3.0 — 2026-12-20 (arbitrary balance sources, unsigned pre-release)
+
+### Added
+
+- **Generic custom balance endpoint**: the first choice in onboarding is now「自定义余额接口」. Configure any HTTPS GET JSON API with a display name, URL, arbitrary-format API key, auth header name/prefix, optional JSON balance path, currency code, amount scale and note. The endpoint is called once read-only to validate; only then is it saved.
+- Auto-detection of common balance fields when no JSON path is provided; explicit dot/bracket paths (e.g. `wallet.credits`) and numeric strings with symbols/thousands separators are supported.
+- Encrypted custom source configuration in `vault.json`; each custom source renders as an independently grouped row. Removing a custom source with confirmation also removes its encrypted config and key.
+- Safe validation errors for missing JSON fields, non-HTTPS URLs, invalid headers/scales, duplicate names and bad keys; errors do not echo arbitrary response values.
+- Public synthetic demo illustration: fictional source names/amounts, local mock HTTPS endpoint, procedurally generated background (no wallpaper, real balances or real accounts).
+- Generic public docs/roadmap and vendored-neutral README.
+
+### Tests
+
+- Unit tests: 54 passed (added custom JSON path/auth/scale/error tests and vault custom source persistence/removal).
+- Packaged app QA: main UI/regression 42, onboarding/vault 25, custom-source mock flow 16.
+- Custom-source QA uses a local self-signed HTTPS mock server, fictional keys and fictional sources only.
+
+### Notes
+
+- Installer remains **UNSIGNED** (`NotSigned`) until a code-signing certificate is supplied. Windows SmartScreen may warn.
+- Custom endpoints require HTTPS in this version. Only GET JSON balance queries are supported; `POST` and multi-key custom sources are roadmap items.
+
 ## v1.2.0 — 2026-12-20 (Productization M1, unsigned pre-release)
 
 ### Added
 
-- **First-run onboarding window** for Windows users: choose a provider, paste a key, run a real read-only validation, then save. Supports DeepSeek, Kimi, MiniMax, Alibaba Cloud (AccessKey) and 蝶祈云, plus one-click import of a legacy `api.txt`.
-- **Source manager**: add more keys, update Alibaba Cloud AccessKey, remove a source with confirmation, import legacy keys. Open from widget Settings → 凭据保险库 → 管理.
-- **Encrypted credential vault** (`src/main/vault.js`): all API keys are encrypted with Windows DPAPI via Electron `safeStorage` and stored as ciphertext only in `%APPDATA%\BalanceDock\vault.json`. A vault that cannot be decrypted is locked and never overwritten.
-- **electron-builder NSIS installer**: per-user install (no admin), desktop/Start Menu shortcuts, uninstaller, configurable install directory, optional run after finish. `npm run dist` builds installer, blockmap, `SHA256SUMS.txt`, `BUILD_INFO.json`.
-- **Portable ZIP** and existing unpacked portable folder are rebuilt for v1.2.0.
-- About/version line in settings, MIT license, public roadmap.
+- First-run onboarding window for Windows users: choose a source, paste a key, run a real read-only validation, then save. Also supports one-click import of a legacy `api.txt` with deduplication.
+- Source manager: add more keys, update account-level credentials for optional presets, remove a source with confirmation, import legacy keys.
+- Encrypted credential vault (`src/main/vault.js`): all API keys are encrypted with Windows DPAPI via Electron `safeStorage`, stored as ciphertext only in `%APPDATA%\BalanceDock\vault.json`. An undecryptable vault is locked and never overwritten.
+- electron-builder NSIS installer: per-user install (no admin), desktop/Start Menu shortcuts, uninstaller, changeable install dir. `npm run dist` builds installer, blockmap, `SHA256SUMS.txt`, `BUILD_INFO.json`.
+- Portable ZIP; MIT license; version/about line in settings.
 
 ### Changed
 
-- v1.1.x users are migrated once: keys from desktop `api.txt` are imported into the encrypted vault, `legacyImportAttempted` is recorded; original `api.txt` is never modified or deleted.
-- After migration the vault is the source of truth (no longer watches `api.txt`).
-- Alibaba Cloud can be configured with AccessKey only for new users (synthetic account-level source); legacy qwen/百炼 keys still group into one「阿里云」row.
-- Settings → 数据源 replaced by Settings → 凭据保险库.
+- v1.1.x users are migrated once: keys from desktop `api.txt` are imported into the encrypted vault; original `api.txt` is never modified or deleted. After migration the vault is the source of truth.
+- Optional built-in presets are convenience shortcuts and can be ignored in favor of custom sources.
+- Settings「数据源」replaced by「凭据保险库」with manager access.
 
-### Unchanged / preserved
+### Preserved
 
 - Transparent wallpaper-inspired glass UI, 380px rounded window, no opaque backdrop.
-- Same-source grouping (DeepSeek ×2 → one row; qwen + 百炼 → 阿里云); duplicate equal balances counted once.
-- 蝶祈云 wallet shown in CNY (¥) and included in headline total.
-- Auto refresh 1/5/15/30 min, manual/tray refresh, stale-data fallback, tray, pin, auto-launch, cached snapshot.
-- Alibaba Cloud AccessKey encrypted with DPAPI; BSS QueryAccountBalance HMAC-SHA1 signing.
+- Same-source grouping and dedupe of equal account-level balances; per-currency totals without FX conversion.
+- Auto refresh, manual/tray refresh, stale-data fallback, tray, pin, auto-launch, encrypted settings, cached snapshot.
 
-### Security notes
+## v1.1.0 — earlier prototype
 
-- Renderer remains `contextIsolation` + `sandbox` + strict CSP with no `nodeIntegration`; complete keys never reach renderer.
-- Published installer is **unsigned** (`NotSigned`) in this build. Windows SmartScreen may show "Unknown publisher". `CSC_LINK` / `CSC_KEY_PASSWORD` enable signing in `npm run dist`.
-- DPAPI ciphertext is bound to the Windows user/machine; `vault.json` cannot be copied between computers.
-
-### Verification
-
-- Unit tests: 47 passed.
-- Packaged app UI/regression QA (`scripts/qa-e2e.mjs`): 42 passed.
-- Packaged app onboarding/vault QA (`scripts/qa-onboarding.mjs`): 25 passed.
-- NSIS installer installed per-user; shortcuts and uninstall registry entry verified.
-- Real upgrade from v1.1.0 migrated legacy keys into encrypted vault while preserving settings.
-- Real `%APPDATA%\BalanceDock` scan found no plaintext API keys.
-
-### Known limitations / Next (M2–M3)
-
-- Code-signing certificate required before public distribution.
-- Auto-update (`electron-updater`) not yet wired.
-- `net.fetch` system-proxy compatibility, explicit multi-account source model, custom relay templates, localization, low-balance notifications and full diagnostics export are planned for M2/M3.
+- Transparent wallpaper-style widget, grouped rows, and support for a relay whose wallet is settled in CNY even though its API labels the unit as USD. Superseded by the generic custom-source model for adding other relays.

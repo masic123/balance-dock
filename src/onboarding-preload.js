@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('onboarding', {
   onState: (callback) => subscribe('onboarding:state', callback),
   addKey: (payload) => ipcRenderer.invoke('onboarding:addKey', payload),
   addAliyun: (payload) => ipcRenderer.invoke('onboarding:addAliyun', payload),
+  addCustom: (payload) => ipcRenderer.invoke('onboarding:addCustom', payload),
   removeSource: (provider) => ipcRenderer.invoke('onboarding:removeSource', provider),
   importLegacy: () => ipcRenderer.invoke('onboarding:importLegacy'),
   finish: () => ipcRenderer.invoke('onboarding:finish'),

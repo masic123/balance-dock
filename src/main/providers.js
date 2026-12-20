@@ -312,6 +312,146 @@ async function fetchDieQiYun(key, { fetchImpl = fetch } = {}) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// User-defined HTTP JSON balance endpoint (GET, HTTPS).
+// This is the generic extension point for any other vendor or relay.
+// ---------------------------------------------------------------------------
+const CUSTOM_BALANCE_PATHS = [
+  'balance',
+  'remaining',
+  'available_balance',
+  'availableBalance',
+  'total_balance',
+  'totalBalance',
+  'data.balance',
+  'data.remaining',
+  'data.available_balance',
+  'data.availableBalance',
+  'data.total_balance',
+  'data.totalBalance',
+  'data.data.balance',
+  'data.data.remaining',
+  'result.balance',
+  'result.remaining',
+  'data.balance_infos[0].total_balance',
+  'balance_infos[0].total_balance',
+  'data.balance_infos[0].remaining',
+  'balance_infos[0].remaining',
+  'data.quota.remaining',
+  'quota.remaining',
+  'data.wallet.balance',
+  'wallet.balance',
+];
+
+function readJsonPath(data, pathText) {
+  if (typeof pathText !== 'string' || !pathText.trim()) return undefined;
+  const normalized = pathText
+    .trim()
+    .replace(/^\$\.?/, '')
+    .replace(/\[['"]?([^\]'"]+)['"]?\]/g, '.$1');
+  let cur = data;
+  for (const token of normalized.split('.').filter(Boolean)) {
+    if (['__proto__', 'prototype', 'constructor'].includes(token)) return undefined;
+    if (
+      cur === null ||
+      cur === undefined ||
+      (typeof cur !== 'object' && typeof cur !== 'function') ||
+      !Object.prototype.hasOwnProperty.call(cur, token)
+    ) {
+      return undefined;
+    }
+    cur = cur[token];
+  }
+  return cur;
+}
+
+function numericFromFlexible(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string') return null;
+  let cleaned = value.trim().replace(/[,\s\u00a0]/g, '');
+  let negative = false;
+  if (cleaned.startsWith('-') || cleaned.startsWith('+')) {
+    negative = cleaned.startsWith('-');
+    cleaned = cleaned.slice(1);
+  }
+  cleaned = cleaned
+    .replace(/^(?:[¥$€£]|CNY|USD|RMB)/i, '')
+    .replace(/(?:CNY|USD|RMB|元)$/i, '');
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return null;
+  return negative ? -n : n;
+}
+
+function topLevelKeys(data) {
+  if (!data || typeof data !== 'object') return '';
+  return Object.keys(data).slice(0, 10).join(', ');
+}
+
+async function fetchCustomBalance(key, source, { fetchImpl = fetch } = {}) {
+  if (!source || typeof source.url !== 'string' || !source.url) {
+    throw new ProviderError('自定义来源缺少余额接口地址', { code: 'bad_config' });
+  }
+  const header = String(source.header || 'Authorization').trim();
+  const prefix = source.prefix === undefined || source.prefix === null
+    ? header.toLowerCase() === 'authorization' ? 'Bearer ' : ''
+    : String(source.prefix);
+  const headers = { [header]: `${prefix}${key}` };
+  const data = await requestJson(source.url, { headers, fetchImpl });
+
+  const configuredPath = typeof source.path === 'string' ? source.path.trim() : '';
+  let usedPath = configuredPath;
+  let raw;
+  if (usedPath) {
+    raw = readJsonPath(data, usedPath);
+  } else {
+    for (const candidate of CUSTOM_BALANCE_PATHS) {
+      const value = readJsonPath(data, candidate);
+      if (numericFromFlexible(value) !== null) {
+        raw = value;
+        usedPath = candidate;
+        break;
+      }
+    }
+  }
+  let amount = numericFromFlexible(raw);
+  if (amount === null) {
+    const fields = topLevelKeys(data);
+    throw new ProviderError(
+      configuredPath ? `返回的 JSON 中没有数值字段“${configuredPath}”` : '返回的 JSON 中没有找到余额字段',
+      {
+        code: 'bad_response',
+        hint: fields ? `顶层字段：${fields}。可手动填写 JSON 字段路径，例如 data.balance。` : '请确认接口返回的是 JSON 余额数据。',
+      }
+    );
+  }
+  const configuredScale = Number(source.scale);
+  const scale = Number.isFinite(configuredScale) && configuredScale > 0 ? configuredScale : 1;
+  amount *= scale;
+  const currency = String(source.currency || 'CNY').toUpperCase();
+  const host = new URL(source.url).host;
+  const badges = [];
+  if (amount < 0) badges.push({ text: '欠费', tone: 'danger' });
+  else if (amount <= 0) badges.push({ text: '余额不足', tone: 'warn' });
+  const note = typeof source.note === 'string' && source.note.trim() ? source.note.trim() : `自定义余额接口 · ${host}`;
+
+  return {
+    amount,
+    currency,
+    primary: formatMoney(amount, currency),
+    tone: toneForAmount(amount),
+    sub: note,
+    badges,
+    details: [
+      { label: '可用余额', value: formatMoney(amount, currency) },
+      { label: '余额接口', value: host },
+      { label: 'JSON 字段', value: usedPath || '未识别' },
+      { label: '显示币种', value: currency },
+    ],
+    warning: amount <= 0 ? '可用余额不足' : null,
+  };
+}
+
 /** Normalize the BSS QueryAccountBalance payload shared by qwen & bailian. */
 function normalizeAliyun(raw) {
   const amount = numberFrom(raw.availableAmount, '可用额度');
@@ -341,6 +481,8 @@ module.exports = {
   fetchKimi,
   fetchMiniMax,
   fetchDieQiYun,
+  fetchCustomBalance,
+  readJsonPath,
   normalizeAliyun,
   requestJson,
   extractServerMessage,

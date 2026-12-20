@@ -294,6 +294,7 @@ code { font-family: var(--font-mono); color: #ffe8b7; font-size: 0.94em; }
 .ptile.theme-aliyun { background: linear-gradient(140deg, #f4b659 0%, #e28e2d 48%, #b65c1c 100%); font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
 .ptile.theme-dieqiyun { background: linear-gradient(140deg, #b497ff 0%, #8967e8 46%, #5f439f 100%); font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
 .ptile.theme-tju { background: linear-gradient(140deg, #62b6dd 0%, #3a8db8 48%, #236378 100%); font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
+.ptile.theme-custom { background: linear-gradient(140deg, #7bd1cb 0%, #45a49f 46%, #246a70 100%); font-size: 15px; }
 .ptile.theme-unknown { background: linear-gradient(140deg, #678385, #40595b); }
 
 .source-copy { flex: 1; min-width: 0; }
@@ -588,6 +589,24 @@ code { font-family: var(--font-mono); color: #ffe8b7; font-size: 0.94em; }
 
 .field-help { color: #8ea7a3; font-size: 11.5px; line-height: 1.65; }
 .field-help strong { color: #ffdd9f; font-weight: 600; }
+
+.advanced {
+  border-radius: 12px;
+  border: 1px solid rgba(236, 226, 192, 0.11);
+  background: rgba(3, 13, 18, 0.24);
+  padding: 0 12px;
+}
+
+.advanced summary {
+  cursor: pointer;
+  padding: 10px 0;
+  color: #9bbab4;
+  font-size: 11.5px;
+  user-select: none;
+}
+
+.advanced summary:hover { color: #e5ecd9; }
+.advanced-body { display: flex; flex-direction: column; gap: 11px; padding: 4px 0 13px; }
 
 .modal-msg {
   margin-top: 13px;

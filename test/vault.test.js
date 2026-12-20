@@ -9,6 +9,7 @@ const { CredentialVault, VAULT_VERSION } = require('../src/main/vault');
 const {
   accountFromVaultEntry,
   accountForAliyunAccessKey,
+  accountFromCustomEntry,
   defaultLabelForProvider,
 } = require('../src/main/accounts');
 
@@ -154,4 +155,64 @@ test('synthetic Aliyun account exists only as an account-level fallback', () => 
   assert.equal(rec.provider, 'aliyun');
   assert.equal(rec.id, 'aliyun-access-key');
   assert.equal(rec.rechargeUrl, 'https://billing-cost.console.aliyun.com/fortune/fund-management/recharge');
+});
+
+test('vault persists encrypted custom source config and its credential', async () => {
+  const dir = tempDir();
+  const safe = new FakeSafeStorage();
+  const vault = new CredentialVault(dir, safe);
+  await vault.load();
+  const source = await vault.addCustomSource({
+    name: '我的中转站',
+    url: 'https://relay.example.test/api/balance',
+    header: 'x-api-key',
+    prefix: '',
+    path: 'data.balance',
+    currency: 'usd',
+    scale: 0.01,
+    note: '测试账户',
+  });
+  assert.ok(source.id.startsWith('c_'));
+  assert.equal(source.currency, 'USD');
+  const [entry] = await vault.addEntries([
+    {
+      provider: `custom:${source.id}`,
+      customSourceId: source.id,
+      label: source.name,
+      secret: 'not-a-sk-key-but-still-secret',
+    },
+  ]);
+  const raw = fs.readFileSync(path.join(dir, 'vault.json'), 'utf8');
+  assert.ok(!raw.includes('not-a-sk-key-but-still-secret'));
+  assert.ok(!raw.includes('relay.example.test'));
+
+  const reopened = new CredentialVault(dir, safe);
+  assert.equal(await reopened.load(), true);
+  assert.equal(reopened.getCustomSources().length, 1);
+  assert.equal(reopened.getCustomSources()[0].path, 'data.balance');
+  assert.equal(reopened.getEntries()[0].customSourceId, source.id);
+
+  const acct = accountFromCustomEntry(reopened.getEntries()[0], reopened.getCustomSources()[0]);
+  assert.equal(acct.provider, `custom:${source.id}`);
+  assert.equal(acct.displayName, '我的中转站');
+  assert.equal(acct.brand, 'custom');
+  assert.equal(acct.rechargeUrl, null);
+
+  const removed = await reopened.removeCustomSource(source.id);
+  assert.equal(removed, 2);
+  assert.deepEqual(reopened.getCustomSources(), []);
+  assert.deepEqual(reopened.getEntries(), []);
+  assert.equal(entry.provider, `custom:${source.id}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('custom source ids and names do not collide unexpectedly', async () => {
+  const dir = tempDir();
+  const vault = new CredentialVault(dir, new FakeSafeStorage());
+  await vault.load();
+  const a = await vault.addCustomSource({ id: 'dup', name: 'A', url: 'https://a.example.test/' });
+  const b = await vault.addCustomSource({ id: 'dup', name: 'B', url: 'https://b.example.test/' });
+  assert.notEqual(a.id, b.id);
+  assert.equal(vault.getCustomSources().length, 2);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -18,7 +18,7 @@ class CredentialVault {
     this.dir = dir;
     this.safeStorage = safeStorage;
     this.file = path.join(dir, 'vault.json');
-    this.data = { version: VAULT_VERSION, entries: [] };
+    this.data = { version: VAULT_VERSION, entries: [], customSources: [] };
     this.error = null;
     this.loaded = false;
   }
@@ -31,7 +31,7 @@ class CredentialVault {
     this.loaded = true;
     this.error = null;
     if (!fs.existsSync(this.file)) {
-      this.data = { version: VAULT_VERSION, entries: [] };
+      this.data = { version: VAULT_VERSION, entries: [], customSources: [] };
       return true;
     }
     try {
@@ -74,22 +74,50 @@ class CredentialVault {
           continue;
         }
         seen.add(entry.id);
-        entries.push({
+        const clean = {
           id: entry.id,
           provider: entry.provider,
           label: typeof entry.label === 'string' ? entry.label : entry.provider,
           secret: entry.secret,
           keyHint: typeof entry.keyHint === 'string' ? entry.keyHint : '',
           createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : null,
-        });
+        };
+        if (typeof entry.customSourceId === 'string' && entry.customSourceId) {
+          clean.customSourceId = entry.customSourceId;
+        }
+        entries.push(clean);
       }
-      this.data = { version: VAULT_VERSION, entries };
+      const customSources = [];
+      if (Array.isArray(parsed.customSources)) {
+        for (const source of parsed.customSources) {
+          if (
+            source &&
+            typeof source.id === 'string' &&
+            typeof source.name === 'string' &&
+            typeof source.url === 'string'
+          ) {
+            customSources.push({
+              id: source.id,
+              name: source.name,
+              url: source.url,
+              header: typeof source.header === 'string' ? source.header : 'Authorization',
+              prefix: typeof source.prefix === 'string' ? source.prefix : 'Bearer ',
+              path: typeof source.path === 'string' ? source.path : '',
+              currency: typeof source.currency === 'string' ? source.currency : 'CNY',
+              scale: Number.isFinite(Number(source.scale)) ? Number(source.scale) : 1,
+              note: typeof source.note === 'string' ? source.note : '',
+              createdAt: typeof source.createdAt === 'string' ? source.createdAt : null,
+            });
+          }
+        }
+      }
+      this.data = { version: VAULT_VERSION, entries, customSources };
       return true;
     } catch {
       // Most likely: vault copied from another computer (DPAPI cannot decrypt
       // on a different user/machine). Never overwrite it in this state.
       this.error = '凭据保险库无法解密。若 vault.json 是从其他电脑复制来的，请删除它后重新添加来源（Windows DPAPI 不支持跨电脑解密）。';
-      this.data = { version: VAULT_VERSION, entries: [] };
+      this.data = { version: VAULT_VERSION, entries: [], customSources: [] };
       return false;
     }
   }
@@ -118,6 +146,48 @@ class CredentialVault {
     return this.data.entries.map((e) => ({ ...e }));
   }
 
+  getCustomSources() {
+    return this.data.customSources.map((s) => ({ ...s }));
+  }
+
+  findCustomSource(id) {
+    const source = this.data.customSources.find((s) => s.id === id);
+    return source ? { ...source } : null;
+  }
+
+  async addCustomSource(source) {
+    let id = source.id || `c_${crypto.randomUUID()}`;
+    while (this.data.customSources.some((s) => s.id === id)) id = `c_${crypto.randomUUID()}`;
+    const clean = {
+      id,
+      name: String(source.name || '').trim(),
+      url: String(source.url || '').trim(),
+      header: String(source.header || 'Authorization').trim(),
+      prefix: String(source.prefix || ''),
+      path: String(source.path || '').trim(),
+      currency: String(source.currency || 'CNY').toUpperCase(),
+      scale: Number.isFinite(Number(source.scale)) ? Number(source.scale) : 1,
+      note: String(source.note || '').trim(),
+      createdAt: new Date().toISOString(),
+    };
+    this.data.customSources.push(clean);
+    await this.save();
+    return { ...clean };
+  }
+
+  async removeCustomSource(id) {
+    const sourceId = String(id);
+    const beforeSources = this.data.customSources.length;
+    const beforeEntries = this.data.entries.length;
+    this.data.customSources = this.data.customSources.filter((s) => s.id !== sourceId);
+    this.data.entries = this.data.entries.filter(
+      (e) => e.customSourceId !== sourceId && e.provider !== `custom:${sourceId}`
+    );
+    const removed = beforeSources - this.data.customSources.length + (beforeEntries - this.data.entries.length);
+    if (removed > 0) await this.save();
+    return removed;
+  }
+
   findBySecret(provider, secret) {
     return this.data.entries.find((e) => e.provider === provider && e.secret === secret) || null;
   }
@@ -139,6 +209,7 @@ class CredentialVault {
         keyHint: String(entry.keyHint || `••••${String(entry.secret).slice(-4)}`),
         createdAt: entry.createdAt || new Date().toISOString(),
       };
+      if (entry.customSourceId) clean.customSourceId = String(entry.customSourceId);
       this.data.entries.push(clean);
       added.push({ ...clean });
     }
@@ -156,6 +227,7 @@ class CredentialVault {
 
   async clearAll() {
     this.data.entries = [];
+    this.data.customSources = [];
     await this.save();
   }
 }
