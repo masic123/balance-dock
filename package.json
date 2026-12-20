@@ -1,0 +1,67 @@
+{
+  "name": "balance-dock",
+  "productName": "BalanceDock",
+  "version": "1.2.0",
+  "private": true,
+  "description": "余额坞 · 桌面 API 账户余额小组件",
+  "author": "BalanceDock",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "pack": "node scripts/pack.mjs",
+    "dist": "node scripts/build-installer.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.2.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.balancedock.desktop",
+    "productName": "BalanceDock",
+    "copyright": "Copyright © 2026 BalanceDock",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist-installer",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "BalanceDock-Setup-${version}-x64.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "余额坞",
+      "uninstallDisplayName": "余额坞",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerLanguages": [
+        "zh_CN"
+      ]
+    }
+  }
+}

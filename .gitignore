@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+
+# build outputs and local release artifacts
+dist-installer/
+dist/
+release/
+out/
+
+# local previews / internal docs / temporary files
+output/
+.private/
+.tmp/
+*.log
+*.local.md
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# local secrets / user data (never commit)
+api.txt
+*vault*.json
+settings.json
+cache.json
+.env
+.env.*
