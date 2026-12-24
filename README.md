@@ -53,7 +53,7 @@
 
 ### 代码签名状态
 
-当前发布构建为 **UNSIGNED（未代码签名）**，`Get-AuthenticodeSignature` 状态是 `NotSigned`。Windows SmartScreen 可能显示「未知发布者」。代码支持在构建时通过 `CSC_LINK` / `CSC_KEY_PASSWORD` 使用 OV/EV 证书或 Azure Trusted Signing 签名；配置证书后运行 `npm run dist` 即可产出签名安装器。请在确认来源可信后再运行未签名构建。
+当前发布构建为 **UNSIGNED（未代码签名）**，`Get-AuthenticodeSignature` 状态是 `NotSigned`。Windows SmartScreen 可能显示「未知发布者」。构建脚本支持在构建时通过 `CSC_LINK` / `WIN_CSC_LINK` / `CSC_NAME` 与 `CSC_KEY_PASSWORD` 使用 OV/EV 证书签名；当前 `package.json` 未配置 Azure Trusted Signing 所需的 `win.azureSignOptions`，如需该方式请自行补充 electron-builder 配置。配置证书后运行 `npm run dist` 即可产出签名安装器。请在确认来源可信后再运行未签名构建。
 
 ## 自定义接口示例
 
